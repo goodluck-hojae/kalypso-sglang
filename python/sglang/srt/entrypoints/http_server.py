@@ -136,6 +136,7 @@ from sglang.srt.environ import envs
 from sglang.srt.function_call.function_call_parser import FunctionCallParser
 from sglang.srt.managers.detokenizer_manager import run_detokenizer_process
 from sglang.srt.managers.io_struct import (
+    KalypsoPinControlReqInput,
     AbortReq,
     AttachHiCacheStorageReqInput,
     BeginWeightUpdateReqInput,
@@ -437,6 +438,8 @@ async def lifespan(fast_api_app: FastAPI):
     # either still runs the finally cleanup below. Native gRPC is enabled via
     # --grpc-port / SGLANG_GRPC_PORT; only the single-tokenizer process is
     # gRPC-capable (__post_init__ rejects --tokenizer-worker-num > 1).
+    # Set before anything can fail so the shutdown path below can read it.
+    fast_api_app.state.query_processor = None
     try:
         if (
             getattr(fast_api_app, "is_single_tokenizer_mode", False)
@@ -454,6 +457,11 @@ async def lifespan(fast_api_app: FastAPI):
                 from sglang.srt.entrypoints.sidecar import start_sidecar
 
                 sidecar = start_sidecar()
+
+        # Kalypso semantic query processor (sglang.kalypso); KALYPSO_ENABLE=0 skips it.
+        from sglang.kalypso.server import init_kalypso
+
+        await init_kalypso(fast_api_app, _global_state)
 
         # Execute the general warmup
         warmup_thread = threading.Thread(
@@ -475,6 +483,8 @@ async def lifespan(fast_api_app: FastAPI):
             await tool_server.aclose()
         if warmup_thread is not None:
             warmup_thread.join()
+        if fast_api_app.state.query_processor is not None:
+            fast_api_app.state.query_processor.stop_stuck_monitor()
 
 
 # Fast API
@@ -530,6 +540,9 @@ from sglang.srt.entrypoints.v1_loads import router as v1_loads_router
 # route_class is per-router, so included routers need it set too.
 v1_loads_router.route_class = ORJSONRoute
 app.include_router(v1_loads_router)
+from sglang.kalypso.server import kalypso_router
+
+app.include_router(kalypso_router)
 
 from sglang.srt.arg_groups.serving_hook import ssl_verify_of
 from sglang.srt.entrypoints.elastic_ep import router as elastic_ep_router
@@ -1734,6 +1747,25 @@ async def configure_logging(
     """Configure the request logging options."""
     _global_state.tokenizer_manager.configure_logging(obj)
     return Response(status_code=200)
+
+
+@app.get("/kalypso/pinned")
+async def kalypso_pinned():
+    """Kalypso explicit pinning: pinned finished requests and KV-cache state."""
+    outs = await _global_state.tokenizer_manager.kalypso_pin_control(
+        KalypsoPinControlReqInput(action="list")
+    )
+    return {"pinned": outs[0].pinned, "state": outs[0].state}
+
+
+@app.post("/kalypso/unpin")
+@auth_level(AuthLevel.ADMIN_OPTIONAL)
+async def kalypso_unpin(obj: Annotated[KalypsoPinControlReqInput, Body()], request: Request):
+    """Kalypso explicit pinning: release the KV of ``rids`` (all when omitted)."""
+    outs = await _global_state.tokenizer_manager.kalypso_pin_control(
+        KalypsoPinControlReqInput(action="unpin", rids=obj.rids)
+    )
+    return {"unpinned": outs[0].unpinned, "pinned": outs[0].pinned, "state": outs[0].state}
 
 
 @app.post("/abort_request")

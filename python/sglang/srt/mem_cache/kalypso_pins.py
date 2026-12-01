@@ -24,7 +24,11 @@ class KalypsoPinRegistry:
         # rid -> {"lock": TreeLock, "tokens": int, "pinned_at": float}
         self._pins: Dict[str, Dict[str, Any]] = {}
 
-    def pin(self, rid: str, lock: Any, tokens: int) -> None:
+    def pin(self, tree_cache, rid: str, lock: Any, tokens: int) -> None:
+        previous = self._pins.pop(rid, None)
+        if previous is not None:
+            # A rid released twice would otherwise leak its first lock.
+            tree_cache.unlock(previous["lock"])
         self._pins[rid] = {
             "lock": lock,
             "tokens": int(tokens),

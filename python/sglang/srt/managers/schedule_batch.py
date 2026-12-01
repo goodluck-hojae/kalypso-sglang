@@ -464,6 +464,7 @@ class Req(ReqDllmMixin):
         kv_hints: Optional[KvHintsEnvelope] = None,
         vocab_size: Optional[int] = None,
         priority: Optional[int] = None,
+        pinned: bool = False,
         metrics_collector: Optional[SchedulerMetricsCollector] = None,
         extra_key: Optional[str] = None,
         routing_key: Optional[str] = None,
@@ -598,6 +599,8 @@ class Req(ReqDllmMixin):
         self.eos_token_ids = eos_token_ids
         self.vocab_size = vocab_size
         self.priority = priority
+        # Kalypso: keep the KV in the radix cache after finish until unpinned.
+        self.pinned = pinned
 
         # For multimodal inputs
         self.multimodal_inputs: Optional[MultimodalInputs] = None

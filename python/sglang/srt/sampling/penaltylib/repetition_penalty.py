@@ -1,10 +1,14 @@
+import logging
+
 import torch
 
+from sglang.srt.environ import envs
 from sglang.srt.sampling.penaltylib.orchestrator import _BatchedPenalizer
 from sglang.srt.utils import get_compiler_backend, is_npu
 from sglang.srt.utils.device import is_pin_memory_available
 
 _is_npu = is_npu()
+logger = logging.getLogger(__name__)
 
 
 @torch.compile(dynamic=True, backend=get_compiler_backend(), disable=_is_npu)
@@ -48,6 +52,24 @@ class BatchedRepetitionPenalizer(_BatchedPenalizer):
             .to(self.orchestrator.device, non_blocking=True)
             .unsqueeze_(1)
         )
+        if envs.SGLANG_REPETITION_PENALTY_INCLUDE_PROMPT.get():
+            self._seed_prompt_tokens()
+
+    _seed_logged = False
+
+    def _seed_prompt_tokens(self):
+        """Count each request's prompt tokens as already generated (vLLM/HF semantics)."""
+        vocab_size = self.orchestrator.vocab_size
+        if not BatchedRepetitionPenalizer._seed_logged:
+            BatchedRepetitionPenalizer._seed_logged = True
+            logger.info("repetition_penalty counts prompt tokens (SGLANG_REPETITION_PENALTY_INCLUDE_PROMPT)")
+        for i, req in enumerate(self.orchestrator.reqs()):
+            ids = torch.tensor(
+                req.origin_input_ids, dtype=torch.int64, device=self.orchestrator.device
+            )
+            # Multimodal pad ids lie outside the vocab and never reach the logits.
+            ids = ids[(ids >= 0) & (ids < vocab_size)]
+            self.cumulated_repetition_penalties[i, ids] = self.repetition_penalties[i, 0]
 
     def _cumulate_output_tokens(self, output_ids: torch.Tensor):
         self.cumulated_repetition_penalties.scatter_(

@@ -12,6 +12,7 @@ from sglang.kernels.ops.memory.common import (
 )
 from sglang.kernels.ops.memory.common import get_last_loc_kernel as get_last_loc_kernel
 from sglang.srt.environ import envs
+from sglang.srt.managers.req_types import FINISH_ABORT
 from sglang.srt.layers.cp.base import is_cp_sharded_padded
 from sglang.srt.layers.cp.utils import (
     get_cp_sharded_padded,
@@ -413,7 +414,19 @@ def release_kv_cache(req: Req, tree_cache: BasePrefixCache, *, checkpoint: bool)
         tree_cache.checkpoint(req, up_to=owned_kv_len)
     # The protected prefix is not this req's to free.
     tree_cache.free_kv_row(req.kv, [(req.kv.cache_protected_len, owned_kv_len)])
-    tree_cache.unlock(req.lock)
+    if (
+        checkpoint
+        and req.pinned
+        and req.lock is not None
+        and not isinstance(req.finished_reason, FINISH_ABORT)
+    ):
+        # Kalypso explicit pinning: the checkpoint moved the lock onto the leaf
+        # holding this request's prefix; keep it until an unpin request.
+        tree_cache.kalypso_pins().pin(
+            tree_cache, rid=req.rid, lock=req.lock, tokens=owned_kv_len
+        )
+    else:
+        tree_cache.unlock(req.lock)
     req.lock = None
     _release_overallocated_kv_indices(
         req, owned_kv_len, req.kv.kv_allocated_len, tree_cache

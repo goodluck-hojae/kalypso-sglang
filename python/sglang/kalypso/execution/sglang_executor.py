@@ -6,6 +6,7 @@ SGLang's OpenAI serving handlers on ``app.state``, and pin/unpin goes through th
 engine adapter on ``app.state.engine_client`` (see ``sglang.kalypso.engine_adapter``).
 """
 import json
+import os
 from uuid import uuid4
 
 from fastapi import Request
@@ -51,9 +52,21 @@ class SGLangExecutor(LLMExecutor):
         self.model = model
 
     @staticmethod
-    def _sglang_priority(priority: int) -> int:
+    def _repetition_penalty() -> float:
+        # Paper setting is 1.3, except 1.0 for MEDEC and Qwen ContractNLI (runaway outputs).
+        return float(os.environ.get("KALYPSO_REPPEN", "1.3"))
+
+    @staticmethod
+    def _sglang_priority(priority: int):
         # Kalypso follows vLLM, where a lower value is more urgent; SGLang schedules
         # higher values first by default, so the sign flips here.
+        # KALYPSO_PRIORITY=off sends no priority at all (same class as any other
+        # client request); =flat sends a constant 0 for every Kalypso request.
+        mode = os.environ.get("KALYPSO_PRIORITY", "on").lower()
+        if mode == "off":
+            return None
+        if mode == "flat":
+            return 0
         return -int(priority)
 
     @staticmethod
@@ -74,7 +87,7 @@ class SGLangExecutor(LLMExecutor):
             seed=42,
             top_p=1.0,
             frequency_penalty=0.5,
-            repetition_penalty=1.3,
+            repetition_penalty=self._repetition_penalty(),
             priority=self._sglang_priority(priority),
             pinned=pin,
             rid=rid,
@@ -89,7 +102,7 @@ class SGLangExecutor(LLMExecutor):
             seed=42,
             top_p=1.0,
             frequency_penalty=0.5,
-            repetition_penalty=1.3,
+            repetition_penalty=self._repetition_penalty(),
             priority=self._sglang_priority(priority),
             pinned=pin,
             rid=rid,

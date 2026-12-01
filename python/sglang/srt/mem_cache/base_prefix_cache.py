@@ -23,6 +23,7 @@ import torch
 from sglang.srt.layers.cp.base import is_cp_sharded_padded
 from sglang.srt.layers.cp.utils import from_cp_sharded
 from sglang.srt.mem_cache.allocator import BaseTokenToKVPoolAllocator
+from sglang.srt.mem_cache.kalypso_pins import KalypsoPinRegistry
 from sglang.srt.mem_cache.events import KVCacheEventRecorder
 from sglang.srt.mem_cache.kv.alloc.demand import KVDemand
 from sglang.srt.mem_cache.memory_pool import ReqToTokenPool
@@ -471,6 +472,7 @@ def _dfs_weight_order(
 
 
 class BasePrefixCache(ABC, PrefixCacheTrait):
+    _kalypso_pins: Optional[KalypsoPinRegistry] = None
     """Cache can be indexed by either rid or key."""
 
     metrics_collector: Optional[RadixCacheMetricsCollector] = (
@@ -686,6 +688,12 @@ class BasePrefixCache(ABC, PrefixCacheTrait):
     def unlock(self, lock: Optional[TreeLock]) -> None:
         if lock is not None:
             self.dec_lock_ref(lock.node, lock.receipt)
+
+    def kalypso_pins(self) -> KalypsoPinRegistry:
+        """Tree locks kept past request finish (Kalypso explicit pinning)."""
+        if self._kalypso_pins is None:
+            self._kalypso_pins = KalypsoPinRegistry()
+        return self._kalypso_pins
 
     def path_device_indices(self, node: Any) -> torch.Tensor:
         """Device KV indices on the path from the root to ``node``; valid until

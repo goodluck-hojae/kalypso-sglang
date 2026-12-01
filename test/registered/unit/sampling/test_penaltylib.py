@@ -526,5 +526,40 @@ class TestOrchestratorMultiplePenalizers(CustomTestCase):
         self.assertEqual(pen.frequency_penalties.shape[0], 2)
 
 
+class TestBatchedRepetitionPenalizerPromptSeeding(CustomTestCase):
+    """With SGLANG_REPETITION_PENALTY_INCLUDE_PROMPT, prompt tokens are penalized before
+    any output exists (vLLM/HF semantics); without it only generated tokens are."""
+
+    def _orch(self, include_prompt):
+        from sglang.srt.environ import envs
+        from sglang.srt.sampling.penaltylib.repetition_penalty import (
+            BatchedRepetitionPenalizer,
+        )
+
+        req = _make_req()
+        req.sampling_params.repetition_penalty = 2.0
+        req.origin_input_ids = [3, 5, VOCAB_SIZE + 7]  # one out-of-vocab pad id
+        batch = _make_batch([req])
+        with envs.SGLANG_REPETITION_PENALTY_INCLUDE_PROMPT.override(include_prompt):
+            orch = BatchedPenalizerOrchestrator(
+                VOCAB_SIZE, batch, {BatchedRepetitionPenalizer}
+            )
+        return orch
+
+    def test_prompt_tokens_penalized_when_enabled(self):
+        orch = self._orch(True)
+        logits = torch.ones((1, VOCAB_SIZE))
+        orch.apply(logits)
+        self.assertEqual(logits[0, 3].item(), 0.5)
+        self.assertEqual(logits[0, 5].item(), 0.5)
+        self.assertEqual(logits[0, 4].item(), 1.0)
+
+    def test_prompt_tokens_untouched_when_disabled(self):
+        orch = self._orch(False)
+        logits = torch.ones((1, VOCAB_SIZE))
+        orch.apply(logits)
+        self.assertTrue(torch.equal(logits, torch.ones((1, VOCAB_SIZE))))
+
+
 if __name__ == "__main__":
     unittest.main()

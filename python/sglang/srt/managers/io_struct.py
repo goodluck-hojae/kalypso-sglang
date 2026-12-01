@@ -324,6 +324,8 @@ class GenerateReqInput:
 
     # Priority for the request
     priority: Optional[int] = None
+    # Kalypso explicit pinning: keep this request's KV cached after it finishes.
+    pinned: bool = False
     # Extra cache key for caller-defined request classification.
     extra_key: Optional[Union[List[str], str]] = None
 
@@ -1056,6 +1058,7 @@ class GenerateReqInput:
             require_reasoning=self.require_reasoning,
             max_thinking_tokens=self.max_thinking_tokens,
             priority=self.priority,
+            pinned=self.pinned,
             extra_key=self.extra_key[i] if self.extra_key is not None else None,
             cache_salt=(self.cache_salt[i] if self.cache_salt is not None else None),
             kv_hints=(self.kv_hints[i] if self.kv_hints is not None else None),
@@ -1151,6 +1154,8 @@ class TokenizedGenerateReqInput(BaseReq, kw_only=True):
 
     # Priority for the request
     priority: Optional[int] = None
+    # Kalypso explicit pinning: keep this request's KV cached after it finishes.
+    pinned: bool = False
 
     # Extra cache key for caller-defined request classification.
     extra_key: Optional[str] = None
@@ -1491,6 +1496,7 @@ class EmbeddingReqInput:
                 positional_embed_overrides=self._get_positional_embed_overrides_item(i),
                 http_worker_ipc=self.http_worker_ipc,
                 priority=self.priority,
+                pinned=self.pinned,
                 return_pooled_hidden_states=self.return_pooled_hidden_states,
                 return_prompt_token_ids=self.return_prompt_token_ids,
                 encoding_format=self.encoding_format,
@@ -2398,6 +2404,20 @@ class PdRoleSwitchReqOutput(BaseReq, kw_only=True):
     old_role: str = ""
     new_role: str = ""
     safe_to_restore: bool = False
+
+
+class KalypsoPinControlReqInput(BaseReq, kw_only=True):
+    """Kalypso explicit pinning control. ``unpin`` releases the pinned KV of
+    ``rids`` (all pinned requests when None); ``list`` only reports."""
+
+    action: Literal["list", "unpin"] = "list"
+    rids: Optional[List[str]] = None
+
+
+class KalypsoPinControlReqOutput(BaseReq, kw_only=True):
+    unpinned: List[str] = msgspec.field(default_factory=list)
+    pinned: List[Dict[str, Any]] = msgspec.field(default_factory=list)
+    state: Dict[str, Any] = msgspec.field(default_factory=dict)
 
 
 class AbortReq(BaseReq, kw_only=True):

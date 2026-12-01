@@ -65,6 +65,12 @@ async def init_kalypso(app, global_state) -> None:
     server_args = tokenizer_manager.server_args
     model_name = server_args.model_path
     capacity_tokens = int(global_state.scheduler_info["max_total_num_tokens"])
+    # 11-20: KALYPSO_BUDGET_TOKENS caps Kalypso's admission budget below the engine pool (e.g. pool at
+    # mem 0.9, query budget 152K/87K/43K/21K; the rest of the pool stays free for other traffic). Unset = pool size.
+    budget_override = os.environ.get("KALYPSO_BUDGET_TOKENS")
+    if budget_override:
+        logger.info("Kalypso budget override: %s tokens (engine pool %d tokens)", budget_override, capacity_tokens)
+        capacity_tokens = min(capacity_tokens, int(budget_override))
     bytes_per_token = compute_bytes_per_token(model_name, _kv_dtype(server_args))
     # Kalypso budgets in bytes; the scheduler's capacity already covers all ranks.
     budget = capacity_tokens * bytes_per_token

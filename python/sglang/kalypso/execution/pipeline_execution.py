@@ -149,7 +149,8 @@ class AsyncPipelineExecutor:
     LOG_DEFERRAL_TRACE = False
     # Pipeline-only ablation: submit every ready task directly to vLLM and let
     # vLLM perform its own queueing, preemption, and KV-cache management.
-    MEMORY_ADMISSION_CONTROL = True
+    # Kalypso exp: KALYPSO_PIPELINE_ADMISSION=0 gives the no-admission ablation (naive pipelining); default unchanged.
+    MEMORY_ADMISSION_CONTROL = __import__("os").environ.get("KALYPSO_PIPELINE_ADMISSION", "1") == "1"
     TRANSFER_QUANTUM = 0.05
     TRANSFER_MODE = "mix"
     RECEIVE_WAIT_S = 1.0
@@ -179,6 +180,43 @@ class AsyncPipelineExecutor:
         out = []
         active = {}
         last_scheduler_log_at = 0.0
+        # 11-21 user: per-tuple trace (task start/end per stage, tagged with the source tuple of the first stage).
+        # Fail-safe: any error disables or skips tracing; scheduling is unchanged.
+        trace = None
+        try:
+            import os as _os, socket as _socket
+            _d = "/scratch/hojaeson_umass/kalypso_sglang_exp/coloc70/tuple_traces"
+            _os.makedirs(_d, exist_ok=True)
+            _h = _socket.gethostname().split(".")[0]
+            trace = open(f"{_d}/{_h}_{_os.getpid()}_{int(time.time())}.tsv", "w")
+            trace.write(f"# host={_h} pid={_os.getpid()} start={time.time():.3f} "
+                        f"budget_tokens={_os.environ.get('KALYPSO_BUDGET_TOKENS')} n_tuples={len(ctxs)}\n"
+                        "time\tevent\tstage\troot\ttask\tbudget_bytes\n")
+        except Exception:
+            trace = None
+
+        def tr(event, stage_id, task, budget=0):
+            if trace is None:
+                return
+            try:
+                root = getattr(getattr(task.ctx, "state", None), "trace_root", -1)
+                trace.write(f"{time.time():.3f}\t{event}\t{stage_id}\t{root}\t{task.task_id}\t{budget}\n")
+            except Exception:
+                pass
+
+        def set_root(ctx, root):
+            try:
+                st = getattr(ctx, "state", None)
+                if st is not None and root is not None and getattr(st, "trace_root", None) is None:
+                    st.trace_root = root
+            except Exception:
+                pass
+
+        def root_of(task):
+            try:
+                return getattr(task.ctx.state, "trace_root", None)
+            except Exception:
+                return None
         deferred_parent_counts = {
             stage.stage_id: 0
             for stage in stages
@@ -451,6 +489,7 @@ class AsyncPipelineExecutor:
                     entry_token = _ADMIT_ENTRY.set(entry)
                     future = asyncio.create_task(stage.run_task(task))
                     _ADMIT_ENTRY.reset(entry_token)
+                    tr("start", stage.stage_id, task, stage.running_tasks.get(task.task_id, 0))
                     if entry is not None:
                         future.add_done_callback(lambda _f, e=entry: drop_admit_entry(e))
                     active[future] = (stage, task)
@@ -461,7 +500,12 @@ class AsyncPipelineExecutor:
         async def force_launch_blocked_tasks():
             launched = False
 
-            for stage in stages:
+            # 11-28: force only the deepest stage with waiting work. Forcing every stage's head also started
+            # upstream (fan-out) parents over budget; their pinned prefixes filled the whole KV pool (a0012:
+            # 318K pinned tokens of 308K) while the children that release those pins could not be admitted.
+            for stage in reversed(stages):
+                if launched:
+                    break
                 task = stage.peek_task()
                 if task is None:
                     continue
@@ -474,6 +518,7 @@ class AsyncPipelineExecutor:
                     f"force-start task={task.task_id} stage={stage.stage_id}"
                 )
                 future = asyncio.create_task(stage.run_task(task))
+                tr("start", stage.stage_id, task, stage.running_tasks.get(task.task_id, 0))
                 active[future] = (stage, task)
                 launched = True
 
@@ -483,7 +528,8 @@ class AsyncPipelineExecutor:
             stage.clear_tasks()
 
         if stages:
-            for ctx in ctxs:
+            for _i, ctx in enumerate(ctxs):
+                set_root(ctx, _i)
                 stages[0].enqueue(Task(ctx=ctx, stage_index=0))
 
         while has_pending_work() or active:
@@ -512,6 +558,7 @@ class AsyncPipelineExecutor:
             for future in done:
                 stage, task = active.pop(future)
                 budget = stage.detach_budget(task)
+                tr("end", stage.stage_id, task, budget)
                 try:
                     result = future.result()
                 except Exception:
@@ -534,6 +581,7 @@ class AsyncPipelineExecutor:
                             f"retry_max_tokens={result.ctx.state.retry_max_tokens} "
                             f"pin_req_id={result.ctx.state.pin_req_id}"
                         )
+                    set_root(result.ctx, root_of(task))
                     retry_task = Task(
                         ctx=result.ctx,
                         stage_index=task.stage_index,
@@ -632,6 +680,7 @@ class AsyncPipelineExecutor:
                         deferred_release = True
 
                     for child_ctx in child_ctxs:
+                        set_root(child_ctx, root_of(task))
                         child_ctx.state.shared_prefix_tokens = shared_tokens
                         child_task = Task(
                             ctx=child_ctx,
@@ -655,6 +704,7 @@ class AsyncPipelineExecutor:
                     continue
 
                 record_output(stage.stage_id, 1)
+                set_root(result, root_of(task))
                 next_task = Task(
                     ctx=result,
                     stage_index=next_stage_index,
@@ -672,13 +722,19 @@ class AsyncPipelineExecutor:
                 )
                 await rebalance_stage_capacity()
 
+        try:
+            if trace is not None:
+                trace.close()
+        except Exception:
+            pass
         return out, stage_stat
 
 
 class BlockingExecutor:
     # Blocking/no-admission ablation: retain the fixed worker concurrency while
     # bypassing Kalypso's KV-memory budget checks.
-    MEMORY_ADMISSION_CONTROL = True
+    # Kalypso exp: KALYPSO_BLOCKING_ADMISSION=0 gives the paper's blocking baseline (no admission); default unchanged.
+    MEMORY_ADMISSION_CONTROL = __import__("os").environ.get("KALYPSO_BLOCKING_ADMISSION", "1") == "1"
 
     @staticmethod
     async def execute_tasks(

@@ -14,6 +14,8 @@ from sglang.srt.disaggregation.mode import DisaggregationMode
 from sglang.srt.lora.lora_registry import LoRARef
 from sglang.srt.managers.communicator import FanOutCommunicator
 from sglang.srt.managers.io_struct import (
+    KalypsoPinControlReqInput,
+    KalypsoPinControlReqOutput,
     AddExternalCorpusReqInput,
     AddExternalCorpusReqOutput,
     AttachHiCacheStorageReqInput,
@@ -149,6 +151,7 @@ _COMMUNICATOR_SPECS = [
     ("update_lora_adapter", LoRAUpdateOutput),
     ("dumper_control", DumperControlReqOutput),
     ("scale_elastic_ep", ScaleElasticEPReqOutput),
+    ("kalypso_pin_control", KalypsoPinControlReqOutput),
 ]
 
 
@@ -201,6 +204,13 @@ class TokenizerControlMixin:
             setattr(self, f"{name}_communicator", comm)
             dispatch_pairs.append((resp_type, comm.handle_recv))
         self._result_dispatcher += TypeBasedDispatcher(dispatch_pairs)
+
+    async def kalypso_pin_control(
+        self: TokenizerManager, obj: KalypsoPinControlReqInput
+    ) -> List[KalypsoPinControlReqOutput]:
+        """Kalypso explicit pinning: unpin finished requests' KV or list pins."""
+        self.auto_create_handle_loop()
+        return await self.kalypso_pin_control_communicator(obj)
 
     def update_control_communicator_fan_out(self: TokenizerManager, worker_count: int):
         primary_group_control = (

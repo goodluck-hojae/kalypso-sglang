@@ -1620,6 +1620,9 @@ class Envs:
     # materializing the full-vocab log-softmax. Escape hatch only; the two
     # paths are mathematically identical.
     SGLANG_ENABLE_FAST_INPUT_LOGPROBS = EnvBool(True)
+    # repetition_penalty also counts prompt tokens as seen (vLLM/HF semantics);
+    # off, only generated tokens are penalized.
+    SGLANG_REPETITION_PENALTY_INCLUDE_PROMPT = EnvBool(False)
 
     # ===================================================================
     # Deterministic inference and all-reduce

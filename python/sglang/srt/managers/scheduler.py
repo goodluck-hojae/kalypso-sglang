@@ -143,7 +143,10 @@ from sglang.srt.lora.lora_overlap_loader import LoRAOverlapLoader
 from sglang.srt.managers.deferred_output import ResponseCompletion
 from sglang.srt.managers.disagg_service import maybe_create_ascend_config_store
 from sglang.srt.managers.hisparse_coordinator import HiSparseCoordinator
+from sglang.srt.mem_cache.kalypso_pins import kalypso_kv_state
 from sglang.srt.managers.io_struct import (
+    KalypsoPinControlReqInput,
+    KalypsoPinControlReqOutput,
     AbortReq,
     ActiveRanksOutput,
     AddExternalCorpusReqInput,
@@ -1912,6 +1915,7 @@ class Scheduler(
                 (AttachHiCacheStorageReqInput, self.attach_hicache_storage_wrapped),
                 (DetachHiCacheStorageReqInput, self.detach_hicache_storage_wrapped),
                 (AbortReq, self.abort_request),
+                (KalypsoPinControlReqInput, self.kalypso_pin_control),
                 (OpenSessionReqInput, self.open_session),
                 (CloseSessionReqInput, self.close_session),
                 (ReleaseUocrDocReqInput, self.release_uocr_doc),
@@ -3291,6 +3295,7 @@ class Scheduler(
                 kv_hints=recv_req.kv_hints,
                 vocab_size=self.model_config.vocab_size,
                 priority=recv_req.priority,
+                pinned=recv_req.pinned,
                 metrics_collector=(
                     self.metrics_collector
                     if self.metrics_reporter.enable_metrics
@@ -6065,6 +6070,8 @@ class Scheduler(
                         "window waited for the previous one.",
                     },
                 )
+            # Reset drops every tree node, so the pinned locks are gone with it.
+            self.tree_cache.kalypso_pins().clear()
             self.tree_cache.reset()
             self.req_to_token_pool.clear()
             self.token_to_kv_pool_allocator.clear()
@@ -6596,6 +6603,37 @@ class Scheduler(
         else:
             raise ValueError(f"Unrecognized ExpertDistributionReq value: {recv_req=}")
         return ExpertDistributionReqOutput()
+
+    def kalypso_pin_control(
+        self, recv_req: KalypsoPinControlReqInput
+    ) -> Optional[KalypsoPinControlReqOutput]:
+        """Kalypso explicit pinning: unpin or list pinned KV, report cache state."""
+        pins = self.tree_cache.kalypso_pins()
+        unpinned: List[str] = []
+        if recv_req.action == "unpin":
+            unpinned = pins.unpin(self.tree_cache, recv_req.rids)
+        if (
+            get_parallel().pp_rank == 0
+            and get_parallel().tp_rank == 0
+            and get_parallel().attn_cp_rank == 0
+        ):
+            return KalypsoPinControlReqOutput(
+                unpinned=unpinned,
+                pinned=pins.list(),
+                state=self._kalypso_kv_state(pinned_tokens=pins.total_tokens()),
+            )
+        return None
+
+    def _kalypso_kv_state(self, *, pinned_tokens: int) -> Dict[str, Any]:
+        return kalypso_kv_state(
+            capacity=self.max_total_num_tokens,
+            available=self.token_to_kv_pool_allocator.available_size(),
+            evictable=self.tree_cache.evictable_size(),
+            protected=self.tree_cache.protected_size(),
+            pinned_tokens=pinned_tokens,
+            waiting=len(self.waiting_queue),
+            running=len(self.running_batch.reqs),
+        )
 
     def open_session(self, recv_req: OpenSessionReqInput):
         output = self.session_controller.open(recv_req)
