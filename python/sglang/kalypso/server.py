@@ -15,13 +15,17 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 from transformers import AutoConfig
 
-from sglang.kalypso import interface, query
-from sglang.kalypso.budget import compute_bytes_per_token
+from kalypso import check_engine_api, interface, query
+from kalypso.budget import compute_bytes_per_token
+from kalypso.pin_registry import PinnedRequestRegistry
+from kalypso.query_processor import QueryProcessor
 from sglang.kalypso.engine_adapter import SGLangEngineAdapter
-from sglang.kalypso.pin_registry import PinnedRequestRegistry
-from sglang.kalypso.query_processor import QueryProcessor
+from sglang.kalypso.executor import SGLangExecutor
 
 logger = logging.getLogger(__name__)
+
+# Version of kalypso/engine.py (root repo) this adapter implements.
+ENGINE_API = 1
 
 kalypso_router = APIRouter()
 
@@ -60,6 +64,7 @@ async def init_kalypso(app, global_state) -> None:
     if not _env_flag("KALYPSO_ENABLE", True):
         logger.info("Kalypso disabled by KALYPSO_ENABLE")
         return
+    check_engine_api(ENGINE_API)
 
     tokenizer_manager = global_state.tokenizer_manager
     server_args = tokenizer_manager.server_args
@@ -93,6 +98,7 @@ async def init_kalypso(app, global_state) -> None:
     app.state.query_processor = QueryProcessor(
         model_name=model_name,
         budget=budget,
+        executor=SGLangExecutor(model=model_name),
         virtual_pinning=virtual_pinning,
         blocking=blocking,
     )

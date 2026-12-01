@@ -3,8 +3,9 @@
 </p>
 <h1>Kalypso: Relational LLM Serving (SGLang)</h1>
 
-This repository is built on top of SGLang `v0.5.24.dev` (commit `f25bb8a`) with an added
-semantic query processor under [`python/sglang/kalypso`](./python/sglang/kalypso).
+This repository is built on top of SGLang `v0.5.24.dev` (commit `f25bb8a`) and holds Kalypso's
+SGLang adapter under [`python/sglang/kalypso`](./python/sglang/kalypso). The engine-independent Kalypso core
+(the `kalypso` package) lives in the [root repository](https://github.com/goodluck-hojae/kalypso), which includes this repository as `engines/sglang`.
 
 [Kalypso](https://en.wikipedia.org/wiki/Calypso_(mythology)) is a relational LLM serving system that executes semantic query plans
 as memory-aware pipelines, reusing KV-cache state across operators to reduce
@@ -17,6 +18,9 @@ Clone the repository and install SGLang from source; Kalypso is built in as a Se
 ```bash
 pip install -U pip
 pip install -e "python"
+
+# Kalypso core, from the root repository (this repo is its engines/sglang submodule)
+pip install -e ../..
 ```
 
 ## Run SGLang
@@ -42,15 +46,15 @@ running those clients.
 For BioDEX, use the default FAISS backend:
 
 ```bash
-python -m sglang.kalypso.icp.vector_service
+python -m kalypso.icp.vector_service
 ```
 
 For FEVER, use the ColBERT backend. First build the ColBERT index from
 `wikipedia.tsv` as described in
-[python/sglang/kalypso/icp/README.md](python/sglang/kalypso/icp/README.md), then start the service:
+[kalypso/icp/README.md](https://github.com/goodluck-hojae/kalypso/blob/modularize/kalypso/icp/README.md), then start the service:
 
 ```bash
-python -m sglang.kalypso.icp.vector_service --port 8082 --backend colbert \
+python -m kalypso.icp.vector_service --port 8082 --backend colbert \
   --colbert-root            /path/to/ColBERT \
   --colbert-experiment-root /path/to/colbert_indexes \
   --colbert-collection      /path/to/colbert_indexes/collections/wikipedia.tsv
@@ -71,7 +75,7 @@ python -m sglang.launch_server \
 
 ## Benchmark
 
-The example clients live in [`python/sglang/kalypso/benchmark`](./python/sglang/kalypso/benchmark).
+The example clients live in [`kalypso/benchmark`](https://github.com/goodluck-hojae/kalypso/tree/modularize/kalypso/benchmark) of the root repository.
 
 For detailed information on the experiment setup, please refer to the paper.
 

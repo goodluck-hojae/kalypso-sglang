@@ -1,4 +1,4 @@
-# execution/sglang_executor.py
+# sglang/kalypso/executor.py
 """SGLang backend for Kalypso's ``LLMExecutor``.
 
 Same surface as the vLLM executor it replaces: LLM calls go in-process through
@@ -7,22 +7,21 @@ engine adapter on ``app.state.engine_client`` (see ``sglang.kalypso.engine_adapt
 """
 import json
 import os
+import time
 from uuid import uuid4
 
 from fastapi import Request
 from pydantic import BaseModel
 from starlette.responses import Response
 
-from sglang.kalypso import budget as _budget
-from sglang.kalypso import op_usage
-from sglang.kalypso.pin_registry import PinnedRequestRegistry
+from kalypso import op_usage
+from kalypso.execution.executor import CompletionResult, LLMExecutor
+from kalypso.pin_registry import PinnedRequestRegistry
 from sglang.srt.entrypoints.openai.protocol import (
     ChatCompletionRequest,
     CompletionRequest,
     ErrorResponse,
 )
-
-from .executor import CompletionResult, LLMExecutor
 
 
 class ClientDisconnectedError(RuntimeError):
@@ -68,15 +67,6 @@ class SGLangExecutor(LLMExecutor):
         if mode == "flat":
             return 0
         return -int(priority)
-
-    @staticmethod
-    def _tag_admit_entry(rid: str):
-        """Live-memory admission: name the task's first request so its admission entry is dropped once the engine has it."""
-        entry = _budget._ADMIT_ENTRY.get()
-        if entry is not None and entry in _budget._UNSEEN and _budget._UNSEEN[entry][1] is None:
-            _budget._UNSEEN[entry][1] = rid
-            return entry
-        return None
 
     def _build_chat_request(self, message, max_tokens, pin, priority, rid):
         return ChatCompletionRequest(
@@ -148,7 +138,7 @@ class SGLangExecutor(LLMExecutor):
     ) -> CompletionResult:
         rid = f"chatcmpl-{uuid4().hex}"
         req = self._build_chat_request(prompt, max_tokens, pin, priority, rid)
-        entry = self._tag_admit_entry(rid)
+        t0 = time.perf_counter()
         prompt_items = len(prompt) if isinstance(prompt, list) else 1
         self._log(
             "[sglang-exec] "
@@ -159,15 +149,12 @@ class SGLangExecutor(LLMExecutor):
             f"prompt_items={prompt_items}"
         )
 
-        try:
-            result = await raw_request.app.state.openai_serving_chat.handle_request(
-                req, raw_request
-            )
-        finally:
-            _budget.drop_admit_entry(entry)
+        result = await raw_request.app.state.openai_serving_chat.handle_request(
+            req, raw_request
+        )
 
         data = await self._decode(result, raw_request)
-        op_usage.record(data.get("usage"))
+        op_usage.record(data.get("usage"), time.perf_counter() - t0)
         request_id = data["id"]
         self._log(
             "[sglang-exec] "
@@ -200,7 +187,7 @@ class SGLangExecutor(LLMExecutor):
     ) -> CompletionResult:
         rid = f"cmpl-{uuid4().hex}"
         req = self._build_request(prompt, max_tokens, pin, priority, rid)
-        entry = self._tag_admit_entry(rid)
+        t0 = time.perf_counter()
         prompt_len = len(prompt) if isinstance(prompt, str) else 1
         self._log(
             "[sglang-exec] "
@@ -211,15 +198,12 @@ class SGLangExecutor(LLMExecutor):
             f"prompt_len={prompt_len}"
         )
 
-        try:
-            result = await raw_request.app.state.openai_serving_completion.handle_request(
-                req, raw_request
-            )
-        finally:
-            _budget.drop_admit_entry(entry)
+        result = await raw_request.app.state.openai_serving_completion.handle_request(
+            req, raw_request
+        )
 
         data = await self._decode(result, raw_request)
-        op_usage.record(data.get("usage"))
+        op_usage.record(data.get("usage"), time.perf_counter() - t0)
         request_id = data["id"]
         self._log(
             "[sglang-exec] "
