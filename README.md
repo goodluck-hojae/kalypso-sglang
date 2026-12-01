@@ -12,12 +12,14 @@ recomputation and improve query completion time.
 
 ## Installation
 
-Clone the repository and install SGLang from source; Kalypso is built in as a Semantic Query Processing component:
+Kalypso changes only SGLang's Python code, so no compilation is needed:
 
 ```bash
 pip install -U pip
-pip install -e "python"
+SGLANG_BUILD_RUST_EXTS=none pip install -e "python"
 ```
+
+Code changes take effect on the next server start; no reinstall is needed.
 
 ## Run SGLang
 
