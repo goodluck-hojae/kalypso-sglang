@@ -13,11 +13,13 @@ recomputation and improve query completion time.
 
 ## Installation
 
-Kalypso changes only SGLang's Python code, so no compilation is needed:
+Kalypso changes only SGLang's Python code. The GPU kernels come prebuilt from pip; the only native
+build is SGLang's Rust radix-tree extension (`mem_cache`, one small crate), which needs a Rust toolchain:
 
 ```bash
 pip install -U pip
-SGLANG_BUILD_RUST_EXTS=none pip install -e "python"
+curl https://sh.rustup.rs -sSf | sh -s -- -y      # Rust toolchain, if cargo is not installed
+SGLANG_BUILD_RUST_EXTS=mem_cache pip install -e "python"
 
 # Kalypso core, from the root repository (this repo is its engines/sglang submodule)
 pip install -e ../..
