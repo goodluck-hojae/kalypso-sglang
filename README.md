@@ -19,7 +19,7 @@ curl https://sh.rustup.rs -sSf | sh -s -- -y      # Rust toolchain, if cargo is 
 SGLANG_BUILD_RUST_EXTS=mem_cache pip install -e "python"
 
 # Kalypso core, from the root repository (this repo is its engines/sglang submodule)
-pip install -e ../..
+pip install -e "../..[icp]"
 ```
 
 Code changes take effect on the next server start; no reinstall is needed.
