@@ -65,7 +65,7 @@ async def init_kalypso(app, global_state) -> None:
     # Kalypso budgets in bytes; the scheduler's capacity already covers all ranks.
     budget = capacity_tokens * bytes_per_token
 
-    virtual_pinning = _env_flag("KALYPSO_VIRTUAL_PINNING", True)
+    virtual_pinning = _env_flag("KALYPSO_VIRTUAL_PINNING", False)
     blocking = _env_flag("KALYPSO_BLOCKING", False)
     logger.info(
         "Kalypso query processor: model=%s kv_capacity=%d tokens x %d B = %.2f GiB "

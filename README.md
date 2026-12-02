@@ -29,9 +29,8 @@ Code changes take effect on the next server start; no reinstall is needed.
 
 ## Run SGLang
 
-Start the SGLang server with Llama 3.3 70B (Kalypso is enabled by default; `KALYPSO_ENABLE=0` turns it off).
-`--enable-priority-scheduling` is required for Kalypso's operator priorities; `--enable-cache-report` and
-`--enable-metrics` feed Kalypso's per-query stats.
+Start the SGLang server with Llama 3.3 70B, as in the paper (Kalypso is enabled by default; `--enable-cache-report`
+and `--enable-metrics` feed Kalypso's per-query stats):
 ```bash
 python -m sglang.launch_server \
   --model-path meta-llama/Llama-3.3-70B-Instruct \
