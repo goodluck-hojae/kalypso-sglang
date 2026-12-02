@@ -43,7 +43,7 @@ running those clients.
 
 #### ICP Service
 
-Install the service's dependencies with `pip install -e "../..[icp]"`. For BioDEX, use the default FAISS backend:
+For BioDEX, use the default FAISS backend:
 
 ```bash
 python -m kalypso.icp.vector_service
