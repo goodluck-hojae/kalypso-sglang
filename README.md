@@ -42,25 +42,6 @@ python -m sglang.launch_server \
   --port 8003
 ```
 
-## Kalypso settings
-
-Paper configurations are selected with environment variables on the server (unset = default Kalypso);
-the server log prints the active ones as `[QueryProcessor] config: ...`.
-
-| Variable | Effect |
-|---|---|
-| `KALYPSO_VIRTUAL_PINNING=0` | explicit KV pinning (default: virtual pinning) |
-| `KALYPSO_NOPRI=1` | no operator priority (every request gets priority -1) |
-| `KALYPSO_NOADM=1` / `=blk` | no memory admission in the pipelined / blocking executor |
-| `KALYPSO_BLOCKING=1` | operator-at-a-time execution by default (clients can also ask per query) |
-| `KALYPSO_RETRY2X=1` | `sem_map` retries with 2x `max_tokens` instead of the 8192 limit (on in all paper runs) |
-| `KALYPSO_TOKBUD=N` | fixed `sem_map` first-attempt `max_tokens` |
-| `KALYPSO_STATIC=f1_f2[_f3]` | fixed per-stage KV memory split |
-| `KALYPSO_CAP=N` | fixed limit on tasks in flight |
-| `KALYPSO_REPPEN=x` | repetition penalty (default 1.3) |
-| `KALYPSO_PRIORITY=off` / `=flat` | send no priority / a constant priority to SGLang |
-| `KALYPSO_STATS_DIR=dir` | where per-query stats are written (default `kalypso_stats/`) |
-
 ## Deploy ICP and Cascade Service
 
 Some benchmark pipelines use ICP/indexed retrieval. Start the ICP service before
