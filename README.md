@@ -36,10 +36,10 @@ python -m sglang.launch_server \
   --port 8003
 ```
 
-## Deploy ICP and Cascade Service
+### Optional: ICP and Cascade Services
 
-Some benchmark pipelines use ICP/indexed retrieval. Start the ICP service before
-running those clients.
+Only needed if you want to try the pipelines that use ICP/indexed retrieval or cascade operators.
+Start these services before running those clients.
 
 #### ICP Service
 
