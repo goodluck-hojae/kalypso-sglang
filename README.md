@@ -13,9 +13,6 @@ recomputation and improve query completion time.
 
 ## Installation
 
-Kalypso changes only SGLang's Python code. The GPU kernels come prebuilt from pip; the only native
-build is SGLang's Rust radix-tree extension (`mem_cache`, one small crate), which needs a Rust toolchain:
-
 ```bash
 pip install -U pip
 curl https://sh.rustup.rs -sSf | sh -s -- -y      # Rust toolchain, if cargo is not installed
@@ -29,15 +26,13 @@ Code changes take effect on the next server start; no reinstall is needed.
 
 ## Run SGLang
 
-Start the SGLang server with Llama 3.3 70B, as in the paper (Kalypso is enabled by default; `--enable-cache-report`
-and `--enable-metrics` feed Kalypso's per-query stats):
+Start the SGLang server with Llama 3.3 70B, as in the paper (Kalypso is enabled by default):
 ```bash
 python -m sglang.launch_server \
   --model-path meta-llama/Llama-3.3-70B-Instruct \
   --tp 4 \
   --mem-fraction-static 0.9 \
   --enable-priority-scheduling \
-  --enable-cache-report --enable-metrics \
   --port 8003
 ```
 
