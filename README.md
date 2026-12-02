@@ -3,7 +3,7 @@
 </p>
 <h1>Kalypso: Relational LLM Serving (SGLang)</h1>
 
-This repository is built on top of SGLang `v0.5.24.dev` (commit `f25bb8a`) and holds Kalypso's
+This repository is built on top of [SGLang](https://github.com/sgl-project/sglang) [`v0.5.23`](https://github.com/sgl-project/sglang/tree/v0.5.23) and holds Kalypso's
 SGLang adapter under [`python/sglang/kalypso`](./python/sglang/kalypso). The engine-independent Kalypso core
 (the `kalypso` package) lives in the [root repository](https://github.com/goodluck-hojae/kalypso), which includes this repository as `engines/sglang`.
 
@@ -29,16 +29,37 @@ Code changes take effect on the next server start; no reinstall is needed.
 
 ## Run SGLang
 
-Start the SGLang server with Llama 3.3 70B (Kalypso is enabled by default):
+Start the SGLang server with Llama 3.3 70B (Kalypso is enabled by default; `KALYPSO_ENABLE=0` turns it off).
+`--enable-priority-scheduling` is required for Kalypso's operator priorities; `--enable-cache-report` and
+`--enable-metrics` feed Kalypso's per-query stats.
 ```bash
 python -m sglang.launch_server \
   --model-path meta-llama/Llama-3.3-70B-Instruct \
   --tp 4 \
   --mem-fraction-static 0.9 \
-  --schedule-policy fcfs \
   --enable-priority-scheduling \
+  --enable-cache-report --enable-metrics \
   --port 8003
 ```
+
+## Kalypso settings
+
+Paper configurations are selected with environment variables on the server (unset = default Kalypso);
+the server log prints the active ones as `[QueryProcessor] config: ...`.
+
+| Variable | Effect |
+|---|---|
+| `KALYPSO_VIRTUAL_PINNING=0` | explicit KV pinning (default: virtual pinning) |
+| `KALYPSO_NOPRI=1` | no operator priority (every request gets priority -1) |
+| `KALYPSO_NOADM=1` / `=blk` | no memory admission in the pipelined / blocking executor |
+| `KALYPSO_BLOCKING=1` | operator-at-a-time execution by default (clients can also ask per query) |
+| `KALYPSO_RETRY2X=1` | `sem_map` retries with 2x `max_tokens` instead of the 8192 limit (on in all paper runs) |
+| `KALYPSO_TOKBUD=N` | fixed `sem_map` first-attempt `max_tokens` |
+| `KALYPSO_STATIC=f1_f2[_f3]` | fixed per-stage KV memory split |
+| `KALYPSO_CAP=N` | fixed limit on tasks in flight |
+| `KALYPSO_REPPEN=x` | repetition penalty (default 1.3) |
+| `KALYPSO_PRIORITY=off` / `=flat` | send no priority / a constant priority to SGLang |
+| `KALYPSO_STATS_DIR=dir` | where per-query stats are written (default `kalypso_stats/`) |
 
 ## Deploy ICP and Cascade Service
 
@@ -47,7 +68,7 @@ running those clients.
 
 #### ICP Service
 
-For BioDEX, use the default FAISS backend:
+Install the service's dependencies with `pip install -e "../..[icp]"`. For BioDEX, use the default FAISS backend:
 
 ```bash
 python -m kalypso.icp.vector_service
