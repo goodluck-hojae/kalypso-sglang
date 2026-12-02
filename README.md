@@ -4,7 +4,7 @@
 <h1>Kalypso: Relational LLM Serving (SGLang)</h1>
 
 This repository is built on top of [SGLang](https://github.com/sgl-project/sglang) [`v0.5.23`](https://github.com/sgl-project/sglang/tree/v0.5.23) and holds Kalypso's
-SGLang adapter under [`python/sglang/kalypso`](./python/sglang/kalypso). The engine-independent Kalypso core
+SGLang interface under [`python/sglang/kalypso`](./python/sglang/kalypso). The engine-independent Kalypso core
 (the `kalypso` package) lives in the [root repository](https://github.com/goodluck-hojae/kalypso), which includes this repository as `engines/sglang`.
 
 [Kalypso](https://en.wikipedia.org/wiki/Calypso_(mythology)) is a relational LLM serving system that executes semantic query plans
